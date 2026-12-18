@@ -1,3 +1,4 @@
+
 name: CI
 
 on:
@@ -7,6 +8,7 @@ on:
 jobs:
   test:
     runs-on: ubuntu-latest
+
     services:
       postgres:
         image: postgres:16
@@ -14,21 +16,47 @@ jobs:
           POSTGRES_DB: kerala_climate
           POSTGRES_USER: kerala_user
           POSTGRES_PASSWORD: changeme
-        ports: ["5432:5432"]
+        ports:
+          - 5432:5432
         options: >-
-          --health-cmd "pg_isready -U kerala_user"
-          --health-interval 5s --health-timeout 3s --health-retries 10
+          --health-cmd "pg_isready -U kerala_user -d kerala_climate"
+          --health-interval 5s
+          --health-timeout 3s
+          --health-retries 10
+
     env:
       POSTGRES_HOST: localhost
-      RUN_PG_TESTS: "1"   # also run the PostgreSQL integration test
+      POSTGRES_PORT: "5432"
+      POSTGRES_DB: kerala_climate
+      POSTGRES_USER: kerala_user
+      POSTGRES_PASSWORD: changeme
+      RUN_PG_TESTS: "1"
+
     steps:
       - uses: actions/checkout@v4
+
       - uses: actions/setup-python@v5
         with:
           python-version: "3.12"
           cache: pip
-      - run: pip install -r requirements.txt ruff
+
+      - name: Install dependencies
+        run: pip install -r requirements.txt ruff
+
       - name: Lint
         run: ruff check .
+
+      - name: Wait for PostgreSQL
+        run: |
+          for i in {1..30}; do
+            if pg_isready -h localhost -p 5432 -U kerala_user -d kerala_climate; then
+              echo "PostgreSQL is ready"
+              exit 0
+            fi
+            sleep 2
+          done
+          echo "PostgreSQL did not become ready"
+          exit 1
+
       - name: Tests
         run: pytest --cov=ingestion --cov=api --cov-report=term-missing
